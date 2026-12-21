@@ -1,0 +1,86 @@
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         Role      @default(USER)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+  bookings     Booking[]
+}
+
+model Room {
+  id          String          @id @default(cuid())
+  code        String          @unique
+  name        String
+  capacity    Int
+  description String?
+  maintenance Boolean         @default(false)
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+  equipment   RoomEquipment[]
+  bookings    Booking[]
+
+  @@index([capacity])
+  @@index([maintenance])
+}
+
+model Equipment {
+  id    String          @id @default(cuid())
+  key   String          @unique
+  label String          @unique
+  rooms RoomEquipment[]
+}
+
+model RoomEquipment {
+  roomId      String
+  equipmentId String
+  quantity    Int       @default(1)
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  equipment Equipment @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+
+  @@id([roomId, equipmentId])
+  @@index([equipmentId])
+}
+
+model Booking {
+  id                String   @id @default(cuid())
+  title             String
+  roomId            String
+  userId            String
+  startAt           DateTime @db.Timestamptz(3)
+  endAt             DateTime @db.Timestamptz(3)
+  participantsCount Int      @default(1)
+  comment           String?
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(3)
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([roomId, startAt, endAt])
+  @@index([userId, startAt])
+  @@index([startAt])
+  @@index([endAt])
+}

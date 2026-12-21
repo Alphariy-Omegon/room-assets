@@ -1,0 +1,139 @@
+name: Frontend CI and GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend.yml"
+
+  pull_request:
+    branches:
+      - main
+
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Check and build frontend
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run frontend lint
+        run: npm run lint
+
+      - name: Check production API configuration
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+
+        run: |
+          node --input-type=module <<'NODE'
+          const value = process.env.VITE_API_URL;
+
+          if (!value) {
+            throw new Error(
+              'Set the repository variable VITE_API_URL before publishing GitHub Pages.'
+            );
+          }
+
+          const url = new URL(value);
+
+          if (
+            url.protocol !== 'https:' ||
+            url.pathname !== '/api' ||
+            url.username ||
+            url.password ||
+            url.search ||
+            url.hash
+          ) {
+            throw new Error(
+              'VITE_API_URL must be an HTTPS URL ending with /api without credentials, query or hash.'
+            );
+          }
+
+          console.log('Production API configuration is valid.');
+          NODE
+
+      - name: Build frontend
+
+        env:
+          VITE_APP_TITLE: Room Booking
+          VITE_API_URL: ${{ vars.VITE_API_URL || '/api' }}
+          VITE_USE_MOCKS: "false"
+
+        run: npm run build -- --base=/room-assets/
+
+      - name: Check build output
+        run: |
+          test -f dist/index.html
+          test -d dist/assets
+          echo "Frontend build output is ready."
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+
+        uses: actions/upload-pages-artifact@v3
+
+        with:
+          path: frontend/dist
+
+  deploy:
+    name: Publish GitHub Pages
+
+    needs: build
+
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

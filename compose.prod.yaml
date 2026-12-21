@@ -1,0 +1,26 @@
+services:
+  backend:
+    build:
+      target: prod
+
+    environment:
+      NODE_ENV: production
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: prod
+
+      args:
+        VITE_API_URL: /api
+        VITE_APP_TITLE: Room Booking
+
+    restart: unless-stopped
+
+    ports:
+      - "80:80"
+
+    depends_on:
+      - backend
+      - scalar

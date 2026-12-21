@@ -1,0 +1,141 @@
+.inner {
+  width: 100%;
+  max-width: var(--app-max-width);
+  margin: 0 auto;
+  min-height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 0 40px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  flex-shrink: 0;
+  font-size: 21px;
+  font-weight: 750;
+  letter-spacing: -0.9px;
+  white-space: nowrap;
+}
+
+.logo {
+  display: grid;
+  place-items: center;
+  width: 41px;
+  height: 41px;
+  background: linear-gradient(145deg, #3978f8, #1d4ed8);
+  border-radius: 12px;
+  color: white;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+}
+
+.navigation {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+.link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 0 17px;
+  font-size: 14px;
+  font-weight: 550;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.link::after {
+  position: absolute;
+  bottom: 0;
+  left: 15px;
+  right: 15px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  content: "";
+  background: transparent;
+}
+
+.active::after {
+  background: currentColor;
+}
+
+.active {
+  font-weight: 650;
+}
+
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1250px) {
+  .inner {
+    gap: 12px;
+    padding: 0 24px;
+  }
+
+  .link {
+    padding: 0 10px;
+    gap: 6px;
+  }
+}
+
+@media (max-width: 1000px) {
+  .inner {
+    flex-wrap: wrap;
+    padding: 12px 24px 0;
+    gap: 8px;
+  }
+
+  .navigation {
+    order: 3;
+    width: 100%;
+    min-height: 48px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .link {
+    padding: 0 15px;
+  }
+}
+
+@media (max-width: 600px) {
+  .inner {
+    padding: 12px 14px 0;
+  }
+
+  .brand {
+    font-size: 19px;
+  }
+
+  .logo {
+    width: 36px;
+    height: 36px;
+  }
+
+  .link {
+    font-size: 13px;
+    padding: 0 10px;
+  }
+
+  .link svg {
+    display: none;
+  }
+
+  .profile {
+    gap: 4px;
+  }
+}
