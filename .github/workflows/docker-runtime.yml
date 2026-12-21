@@ -1,0 +1,741 @@
+name: Docker Runtime Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "compose.*.yaml"
+      - "backend/Dockerfile"
+      - "backend/.dockerignore"
+      - "backend/src/**"
+      - "backend/prisma/**"
+      - "backend/package*.json"
+      - "frontend/Dockerfile"
+      - "frontend/.dockerignore"
+      - "frontend/src/**"
+      - "frontend/nginx/**"
+      - "frontend/package*.json"
+      - "frontend/vite.config.ts"
+      - "nginx/**"
+      - ".github/workflows/docker-runtime.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runtime:
+    name: Docker Compose ${{ matrix.mode }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        mode:
+          - dev
+          - prod
+
+    env:
+      MODE: ${{ matrix.mode }}
+      COMPOSE_PROJECT_NAME: room-runtime-${{ matrix.mode }}
+      COMPOSE_FILE: compose.base.yaml:compose.${{ matrix.mode }}.yaml
+
+      POSTGRES_DB: room_runtime_test
+      POSTGRES_USER: room_runtime
+
+      DEMO_SEED: "true"
+      DOCKER_CORS_ORIGIN: http://localhost
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Check Docker environment
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker --version
+          docker compose version
+          python3 --version
+
+          echo "Runtime mode: $MODE"
+
+          if [ -e .env ] || [ -e backend/.env ]; then
+            echo "::error::Private environment files must not be present."
+            exit 1
+          fi
+
+      - name: Generate isolated temporary credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          generate_value() {
+            local key="$1"
+            local bytes="$2"
+            local value
+
+            value="$(openssl rand -hex "$bytes")"
+
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
+          }
+
+          generate_value POSTGRES_PASSWORD 24
+          generate_value JWT_SECRET 48
+          generate_value DEMO_ADMIN_PASSWORD 16
+          generate_value DEMO_USER_PASSWORD 16
+
+          echo "Temporary credentials generated."
+
+      - name: Validate merged Compose configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker compose config --quiet
+
+          echo "Expected services:"
+          docker compose config --services
+
+          python3 - <<'PY'
+          import os
+          import subprocess
+
+          mode = os.environ["MODE"]
+
+          expected = {"db", "backend", "frontend", "scalar"}
+
+          if mode == "dev":
+              expected.add("nginx")
+
+          output = subprocess.check_output(
+              ["docker", "compose", "config", "--services"],
+              text=True
+          )
+
+          actual = set(output.split())
+
+          if actual != expected:
+              raise RuntimeError(
+                  f"Unexpected services: {sorted(actual)}; "
+                  f"expected: {sorted(expected)}"
+              )
+
+          print(f"Compose configuration OK: {len(actual)} services.")
+          PY
+
+      - name: Build Docker images
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker compose build
+
+      - name: Start all Compose services
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker compose up -d --no-build
+
+          docker compose ps
+
+      - name: Prepare runtime checks
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cat > "$RUNNER_TEMP/room-runtime.py" <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          from html.parser import HTMLParser
+          from pathlib import Path
+
+          BASE = "http://127.0.0.1"
+          MODE = os.environ["MODE"]
+
+          STATE_FILE = Path(os.environ["RUNNER_TEMP"]) / "room-runtime-state.json"
+
+          def check(condition, message):
+              if not condition:
+                  raise RuntimeError(message)
+
+              print(f"[OK] {message}", flush=True)
+
+          def compose(*args):
+              return subprocess.check_output(
+                  ["docker", "compose", *args],
+                  text=True,
+                  timeout=30
+              ).strip()
+
+          def sql(query):
+              return compose(
+                  "exec", "-T", "db",
+                  "psql",
+                  "-U", os.environ["POSTGRES_USER"],
+                  "-d", os.environ["POSTGRES_DB"],
+                  "-v", "ON_ERROR_STOP=1",
+                  "-A", "-t",
+                  "-c", query
+              )
+
+          def request(path, method="GET", payload=None, token=None, expected=200):
+              check_path = urllib.parse.urlsplit(path)
+
+              if (
+                  not path.startswith("/")
+                  or path.startswith("//")
+                  or check_path.scheme
+                  or check_path.netloc
+              ):
+                  raise RuntimeError("Unexpected non-local request path.")
+
+              headers = {
+                  "Accept": "*/*",
+                  "Origin": "http://localhost"
+              }
+
+              data = None
+
+              if payload is not None:
+                  data = json.dumps(payload).encode("utf-8")
+                  headers["Content-Type"] = "application/json"
+
+              if token:
+                  headers["Authorization"] = f"Bearer {token}"
+
+              req = urllib.request.Request(
+                  BASE + path,
+                  data=data,
+                  headers=headers,
+                  method=method
+              )
+
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as response:
+                      status = response.status
+                      body = response.read()
+                      content_type = response.headers.get("Content-Type", "")
+              except urllib.error.HTTPError as error:
+                  raise RuntimeError(
+                      f"{method} {path}: unexpected HTTP {error.code}"
+                  ) from None
+
+              if status != expected:
+                  raise RuntimeError(
+                      f"{method} {path}: expected {expected}, got {status}"
+                  )
+
+              return body, content_type
+
+          def api(path, **kwargs):
+              body, content_type = request(path, **kwargs)
+
+              if "json" not in content_type.lower():
+                  raise RuntimeError(f"Expected JSON from {path}")
+
+              return json.loads(body)
+
+          def wait_until_ready():
+              deadline = time.monotonic() + 240
+              last_error = "No response"
+
+              while time.monotonic() < deadline:
+                  try:
+                      health = api("/api/health")
+                      frontend, frontend_type = request("/")
+                      docs, docs_type = request("/docs/")
+
+                      if (
+                          health.get("ok") is True
+                          and "text/html" in frontend_type.lower()
+                          and "text/html" in docs_type.lower()
+                          and frontend
+                          and docs
+                      ):
+                          print("[OK] HTTP services are ready.", flush=True)
+                          return
+
+                      last_error = "Unexpected readiness response"
+
+                  except Exception as error:
+                      last_error = str(error)
+
+                  print(
+                      f"Waiting for services: {last_error}",
+                      flush=True
+                  )
+
+                  time.sleep(5)
+
+              raise RuntimeError(
+                  f"Services did not become ready: {last_error}"
+              )
+
+          def check_containers():
+              expected = {"db", "backend", "frontend", "scalar"}
+
+              if MODE == "dev":
+                  expected.add("nginx")
+
+              running = set(
+                  compose("ps", "--status", "running", "--services").split()
+              )
+
+              check(
+                  running == expected,
+                  f"All {len(expected)} services are running"
+              )
+
+              db_id = compose("ps", "-q", "db")
+
+              check(bool(db_id), "PostgreSQL container exists")
+
+              db_status = subprocess.check_output(
+                  [
+                      "docker",
+                      "inspect",
+                      "--format",
+                      "{{.State.Health.Status}}",
+                      db_id
+                  ],
+                  text=True,
+                  timeout=15
+              ).strip()
+
+              check(db_status == "healthy", "PostgreSQL healthcheck")
+
+          def check_database(initial):
+              migrations = sql(
+                  'SELECT COUNT(*) FROM "_prisma_migrations" '
+                  "WHERE finished_at IS NOT NULL "
+                  "AND rolled_back_at IS NULL;"
+              )
+
+              check(int(migrations) >= 1, "Prisma migrations applied")
+
+              counts = {}
+
+              for table in [
+                  "User",
+                  "Room",
+                  "Equipment",
+                  "Booking",
+                  "RoomEquipment"
+              ]:
+                  counts[table] = int(
+                      sql(f'SELECT COUNT(*) FROM "{table}";')
+                  )
+
+                  print(f"{table}: {counts[table]}", flush=True)
+
+              check(counts["User"] == 2, "Two demonstration users")
+              check(counts["Room"] == 20, "Twenty demonstration rooms")
+              check(counts["Booking"] == 30, "Thirty demonstration bookings")
+
+              expected_equipment = 12 if initial else 13
+
+              check(
+                  counts["Equipment"] == expected_equipment,
+                  f"Equipment count: {expected_equipment}"
+              )
+
+              check(
+                  counts["RoomEquipment"] > 0,
+                  "Room equipment relations exist"
+              )
+
+          class AssetParser(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.scripts = []
+                  self.styles = []
+
+              def handle_starttag(self, tag, attrs):
+                  attributes = dict(attrs)
+
+                  if tag == "script" and attributes.get("src"):
+                      self.scripts.append(attributes["src"])
+
+                  if (
+                      tag == "link"
+                      and attributes.get("rel") == "stylesheet"
+                      and attributes.get("href")
+                  ):
+                      self.styles.append(attributes["href"])
+
+          def check_frontend():
+              body, content_type = request("/")
+              html = body.decode("utf-8", errors="replace")
+
+              check(
+                  "text/html" in content_type.lower(),
+                  "Frontend returns HTML"
+              )
+
+              check(
+                  'id="root"' in html or "id='root'" in html,
+                  "React root element exists"
+              )
+
+              parser = AssetParser()
+              parser.feed(html)
+
+              check(
+                  len(parser.scripts) > 0,
+                  "Frontend entry scripts found"
+              )
+
+              if MODE == "prod":
+                  check(
+                      any("/assets/" in path for path in parser.scripts),
+                      "Production Vite asset paths"
+                  )
+
+              if MODE == "dev":
+                  check(
+                      any("/@vite/client" in path for path in parser.scripts),
+                      "Vite development client is present"
+                  )
+
+              for path in parser.scripts:
+                  local_path = urllib.parse.urljoin("/", path)
+
+                  body, mime = request(local_path)
+
+                  check(
+                      len(body) > 0 and "javascript" in mime.lower(),
+                      f"JavaScript available: {local_path}"
+                  )
+
+              for path in parser.styles:
+                  local_path = urllib.parse.urljoin("/", path)
+
+                  body, mime = request(local_path)
+
+                  check(
+                      len(body) > 0 and "text/css" in mime.lower(),
+                      f"Stylesheet available: {local_path}"
+                  )
+
+              if MODE == "prod":
+                  print(
+                      f"Production stylesheets checked: {len(parser.styles)}",
+                      flush=True
+                  )
+
+          def check_documentation():
+              specification = api("/openapi.json")
+
+              check(
+                  str(specification.get("openapi", "")).startswith("3."),
+                  "OpenAPI specification"
+              )
+
+              paths = specification.get("paths", {})
+
+              for path in [
+                  "/api/health",
+                  "/api/auth/login",
+                  "/api/rooms",
+                  "/api/equipment",
+                  "/api/bookings",
+                  "/api/availability/check"
+              ]:
+                  check(path in paths, f"OpenAPI path: {path}")
+
+              body, content_type = request("/docs/")
+              html = body.decode("utf-8", errors="replace").lower()
+
+              check(
+                  "text/html" in content_type.lower(),
+                  "Scalar returns HTML"
+              )
+
+              check(
+                  "scalar" in html or "api-reference" in html,
+                  "Scalar API Reference page detected"
+              )
+
+          def login(email, password_variable, expected_role):
+              response = api(
+                  "/api/auth/login",
+                  method="POST",
+                  payload={
+                      "email": email,
+                      "password": os.environ[password_variable]
+                  }
+              )
+
+              token = response.get("token")
+
+              check(
+                  isinstance(token, str) and bool(token),
+                  f"{expected_role} login returned a token"
+              )
+
+              check(
+                  response.get("user", {}).get("role") == expected_role,
+                  f"{expected_role} login role"
+              )
+
+              current_user = api("/api/me", token=token)
+
+              check(
+                  current_user.get("email") == email,
+                  f"{expected_role} authenticated profile"
+              )
+
+              check(
+                  current_user.get("role") == expected_role,
+                  f"{expected_role} authenticated role"
+              )
+
+              return token
+
+          def check_authenticated_api(initial):
+              admin_token = login(
+                  "admin@room.local",
+                  "DEMO_ADMIN_PASSWORD",
+                  "ADMIN"
+              )
+
+              user_token = login(
+                  "user@room.local",
+                  "DEMO_USER_PASSWORD",
+                  "USER"
+              )
+
+              rooms = api(
+                  "/api/rooms?page=1&pageSize=10",
+                  token=user_token
+              )
+
+              check(
+                  rooms.get("total") == 20,
+                  "Room catalog contains 20 rooms"
+              )
+
+              check(
+                  len(rooms.get("items", [])) == 10,
+                  "Room catalog pagination"
+              )
+
+              stats = api("/api/rooms/stats", token=user_token)
+
+              check(stats.get("total") == 20, "Room statistics total")
+
+              check(
+                  stats["available"] + stats["booked"] + stats["maintenance"]
+                  == stats["total"],
+                  "Room statistics consistency"
+              )
+
+              check(
+                  stats["maintenance"] == 2,
+                  "Two rooms under maintenance"
+              )
+
+              equipment = api("/api/equipment", token=user_token)
+
+              check(
+                  isinstance(equipment, list),
+                  "Equipment endpoint returns a list"
+              )
+
+              expected_equipment = 12 if initial else 13
+
+              check(
+                  len(equipment) == expected_equipment,
+                  f"Equipment API count: {expected_equipment}"
+              )
+
+              bookings = api(
+                  "/api/bookings?page=1&pageSize=10",
+                  token=user_token
+              )
+
+              check(
+                  bookings.get("total") == 30,
+                  "Booking API contains 30 bookings"
+              )
+
+              if initial:
+                  marker_label = "Docker Runtime Test"
+
+                  created = api(
+                      "/api/equipment",
+                      method="POST",
+                      token=admin_token,
+                      payload={"label": marker_label},
+                      expected=201
+                  )
+
+                  marker_id = created.get("id")
+
+                  check(
+                      bool(marker_id),
+                      "Temporary equipment record created"
+                  )
+
+                  STATE_FILE.write_text(
+                      json.dumps({
+                          "id": marker_id,
+                          "label": marker_label
+                      }),
+                      encoding="utf-8"
+                  )
+
+                  check(
+                      int(sql('SELECT COUNT(*) FROM "Equipment";')) == 13,
+                      "New record persisted in PostgreSQL"
+                  )
+
+              else:
+                  saved = json.loads(
+                      STATE_FILE.read_text(encoding="utf-8")
+                  )
+
+                  matching = [
+                      item for item in equipment
+                      if item.get("id") == saved["id"]
+                      and item.get("label") == saved["label"]
+                  ]
+
+                  check(
+                      len(matching) == 1,
+                      "Control record survived container recreation"
+                  )
+
+          def main():
+              phase = sys.argv[1]
+
+              check(
+                  phase in {"initial", "recreated"},
+                  "Valid runtime test phase"
+              )
+
+              initial = phase == "initial"
+
+              print(f"Mode: {MODE}; phase: {phase}", flush=True)
+
+              wait_until_ready()
+              check_containers()
+              check_database(initial)
+              check_frontend()
+              check_documentation()
+              check_authenticated_api(initial)
+
+              print("", flush=True)
+              print(
+                  f"ALL {MODE.upper()} {phase.upper()} CHECKS PASSED",
+                  flush=True
+              )
+
+          if __name__ == "__main__":
+              main()
+          PY
+
+          python3 -m py_compile "$RUNNER_TEMP/room-runtime.py"
+
+      - name: Check initial deployment and application
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 "$RUNNER_TEMP/room-runtime.py" initial
+
+          docker compose ps
+
+      - name: Recreate containers without deleting PostgreSQL volume
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Stopping and removing service containers..."
+
+          docker compose down --timeout 30
+
+          echo "Recreating services with demo seed disabled..."
+
+          DEMO_SEED=false docker compose up -d --no-build
+
+          docker compose ps
+
+      - name: Check PostgreSQL persistence and repeated startup
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 "$RUNNER_TEMP/room-runtime.py" recreated
+
+          docker compose ps
+
+      - name: Runtime test summary
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          {
+            echo "## Docker Compose runtime: $MODE"
+            echo ""
+            echo "- Container startup: passed"
+            echo "- PostgreSQL healthcheck: passed"
+            echo "- Prisma migrations: passed"
+            echo "- Initial database seed: passed"
+            echo "- Frontend HTML and entry scripts: passed"
+            echo "- NGINX routing: passed"
+            echo "- OpenAPI: passed"
+            echo "- Scalar HTML: passed"
+            echo "- ADMIN authentication: passed"
+            echo "- USER authentication: passed"
+            echo "- Room catalog: passed"
+            echo "- Booking catalog: passed"
+            echo "- Equipment creation: passed"
+            echo "- Container recreation: passed"
+            echo "- PostgreSQL data persistence: passed"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Show diagnostic information on failure
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+
+          echo "Compose service status:"
+          docker compose ps -a
+
+          echo "Recent application logs:"
+          docker compose logs --no-color --tail=100 \
+            backend frontend scalar 2>&1 \
+            | sed -E 's#postgres(ql)?://[^ ]+#postgresql://[REDACTED]#g'
+
+          if [ "$MODE" = "dev" ]; then
+            echo "Recent NGINX logs:"
+            docker compose logs --no-color --tail=50 nginx
+          fi
+
+      - name: Stop temporary Compose environment
+        if: always()
+        shell: bash
+        run: |
+          docker compose down --timeout 30
