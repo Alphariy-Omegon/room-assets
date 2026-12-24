@@ -391,11 +391,11 @@ test('creates a booking through the UI and sends UTC timestamps', async ({
   const bookingTitle = 'Playwright UI booking'
 
   await dialog
-    .getByLabel('Название мероприятия')
+    .getByLabel(/^Название мероприятия\s*\*?$/)
     .fill(bookingTitle)
-  await dialog.getByLabel('Начало').fill(interval.startAt)
-  await dialog.getByLabel('Окончание').fill(interval.endAt)
-  await dialog.getByLabel('Количество участников').fill('3')
+  await dialog.getByLabel(/^Начало\s*\*?$/).fill(interval.startAt)
+  await dialog.getByLabel(/^Окончание\s*\*?$/).fill(interval.endAt)
+  await dialog.getByLabel(/^Количество участников\s*\*?$/).fill('3')
 
   const expectedUtc = await page.evaluate((localInterval) => {
     return {
@@ -449,10 +449,10 @@ test('shows a mocked booking conflict and prevents submission', async ({
   const interval = futureInterval()
 
   await dialog
-    .getByLabel('Название мероприятия')
+    .getByLabel(/^Название мероприятия\s*\*?$/)
     .fill('Playwright conflicting booking')
-  await dialog.getByLabel('Начало').fill(interval.startAt)
-  await dialog.getByLabel('Окончание').fill(interval.endAt)
+  await dialog.getByLabel(/^Начало\s*\*?$/).fill(interval.startAt)
+  await dialog.getByLabel(/^Окончание\s*\*?$/).fill(interval.endAt)
 
   await expect(page.getByText(conflictText)).toBeVisible()
 

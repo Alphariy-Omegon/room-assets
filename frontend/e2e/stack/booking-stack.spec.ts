@@ -183,8 +183,8 @@ async function fillIntervalAndWaitForAvailability(
     }
   }, { timeout: 30_000 })
 
-  await dialog.getByLabel('Начало', { exact: true }).fill(interval.startAt)
-  await dialog.getByLabel('Окончание', { exact: true }).fill(interval.endAt)
+  await dialog.getByLabel(/^Начало\s*\*?$/).fill(interval.startAt)
+  await dialog.getByLabel(/^Окончание\s*\*?$/).fill(interval.endAt)
 
   const response = await responsePromise
   const payload = response.request().postDataJSON() as AvailabilityPayload
@@ -222,7 +222,7 @@ test('real stack: signs in, creates a booking and rejects an overlap', async ({
   const selectedRoomLabel = await selectRoom(page, dialog)
 
   await dialog
-    .getByLabel(/Название мероприятия/)
+    .getByLabel(/^Название мероприятия\s*\*?$/)
     .fill(title)
 
   const availableCheck =
@@ -281,7 +281,7 @@ test('real stack: signs in, creates a booking and rejects an overlap', async ({
   expect(conflictRoomLabel).toBe(selectedRoomLabel)
 
   await conflictDialog
-    .getByLabel(/Название мероприятия/)
+    .getByLabel(/^Название мероприятия\s*\*?$/)
     .fill(`Conflicting ${title}`)
 
   const conflictCheck =
