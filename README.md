@@ -6,7 +6,7 @@
 [![Infrastructure CI](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/infrastructure-ci.yml/badge.svg?branch=main)](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/infrastructure-ci.yml)
 [![Docker Runtime Tests](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/docker-runtime.yml/badge.svg?branch=main)](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/docker-runtime.yml)
 
-**Room Booking** — кроссплатформенное веб-приложение для учёта учебных аудиторий, управления их оснащением и бронирования помещений.
+**Room Booking** – кроссплатформенное веб-приложение для учёта учебных аудиторий, управления их оснащением и бронирования помещений.
 
 Проект реализован в рамках учебной работы по Информационным системам и представляет собой полноценное клиент-серверное приложение с REST API, реляционной базой данных PostgreSQL, авторизацией пользователей и разграничением прав доступа.
 
@@ -228,11 +228,11 @@ MSW сохранён как зависимость для учебных сце�
 
 Backend разделён на несколько логических частей:
 
-- **Routes** — HTTP-маршруты и обработчики запросов.
-- **Schemas** — TypeBox-схемы запросов и ответов.
-- **Services** — бизнес-логика и операции с данными.
-- **Plugins** — подключение Prisma и механизмов авторизации.
-- **Utils** — общие функции обработки дат и ошибок.
+- **Routes**  HTTP-маршруты и обработчики запросов.
+- **Schemas** – TypeBox-схемы запросов и ответов.
+- **Services** – бизнес-логика и операции с данными.
+- **Plugins** – подключение Prisma и механизмов авторизации.
+- **Utils** – общие функции обработки дат и ошибок.
 
 Создание Fastify-приложения отделено от запуска HTTP-сервера. Это позволяет использовать приложение как в рабочем окружении, так и в интеграционных тестах через `app.inject()`.
 
@@ -894,7 +894,7 @@ PostgreSQL использует постоянный том `db_data`. Порт 
 
 Публичная спецификация:
 
-[OpenAPI 3.1 — Room Booking API](https://room-assets-api-u6p4.onrender.com/openapi.json)
+[OpenAPI 3.1 – Room Booking API](https://room-assets-api-u6p4.onrender.com/openapi.json)
 
 ### Авторизация
 
@@ -1075,8 +1075,8 @@ npm.cmd run test:coverage
 
 Основные файлы:
 
-- [booking.test.ts](backend/tests/booking.test.ts) — тестовые сценарии.
-- [run-integration.mjs](backend/tests/run-integration.mjs) — подготовка тестового окружения и запуск тестов.
+- [booking.test.ts](backend/tests/booking.test.ts) – тестовые сценарии.
+- [run-integration.mjs](backend/tests/run-integration.mjs) – подготовка тестового окружения и запуск тестов.
 
 Используемые инструменты:
 
@@ -1316,7 +1316,7 @@ flowchart TD
 
 ## Развёртывание приложения
 
-### Frontend — GitHub Pages
+### Frontend – GitHub Pages
 
 Frontend публикуется как статическое SPA.
 
@@ -1340,7 +1340,7 @@ HashRouter обеспечивает работу клиентских маршр
 
 Поскольку переменные Vite включаются в клиентскую сборку, изменение адреса API требует повторной сборки и публикации frontend.
 
-### Backend — Render
+### Backend – Render
 
 Backend размещается в отдельном Docker Web Service.
 
@@ -1365,7 +1365,7 @@ Backend размещается в отдельном Docker Web Service.
 
 После первоначального создания демонстрационных данных используется `DEMO_SEED=false`.
 
-### PostgreSQL — Render
+### PostgreSQL – Render
 
 Облачная база данных размещается в отдельном управляемом сервисе Render PostgreSQL.
 
