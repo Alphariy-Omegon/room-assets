@@ -270,6 +270,28 @@ test('real stack: signs in, creates a booking and rejects an overlap', async ({
   expect(bookingCreateRequests).toHaveLength(1)
 
   await expect(dialog).not.toBeVisible()
+  const bookingSearch = page.getByRole('textbox', {
+    name: 'Поиск бронирований',
+    exact: true,
+  })
+  const searchResponsePromise = page.waitForResponse((response) => {
+    if (!isApiResponse(response, '/api/bookings', 'GET')) {
+      return false
+    }
+    return new URL(response.url()).searchParams.get('q') === title
+  })
+  await bookingSearch.fill(title)
+  const searchResponse = await searchResponsePromise
+  expect(searchResponse.status()).toBe(200)
+  const searchResult = await searchResponse.json() as {
+    items: Array<{ id: string; title: string }>
+  }
+  expect(
+    searchResult.items.some(
+      (booking) =>
+        booking.id === createdBooking.id && booking.title === title,
+    ),
+  ).toBe(true)
   await expect(page.getByText(title, { exact: true })).toBeVisible()
 
   const conflictDialog = await openBookingDialog(page)
