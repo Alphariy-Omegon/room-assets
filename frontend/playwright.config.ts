@@ -42,7 +42,7 @@ export default defineConfig({
   ],
   webServer: {
     command:
-      'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',
+      'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort --base=/room-assets/',
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
