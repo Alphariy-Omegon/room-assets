@@ -2,6 +2,7 @@
 
 [![Frontend CI and GitHub Pages](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/frontend.yml)
 [![Backend CI](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/backend-ci.yml/badge.svg?branch=main)](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/backend-ci.yml)
+[![Playwright Stack E2E](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/playwright-stack-e2e.yml/badge.svg?branch=main)](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/playwright-stack-e2e.yml)
 [![Infrastructure CI](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/infrastructure-ci.yml/badge.svg?branch=main)](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/infrastructure-ci.yml)
 [![Docker Runtime Tests](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/docker-runtime.yml/badge.svg?branch=main)](https://github.com/Alphariy-Omegon/room-assets/actions/workflows/docker-runtime.yml)
 
