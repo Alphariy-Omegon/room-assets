@@ -1041,6 +1041,33 @@ Frontend использует информацию из ответа API для 
 
 ## Автоматическое тестирование
 
+### Unit-тесты backend
+Unit-тесты backend запускаются отдельно от существующих интеграционных тестов с помощью Vitest. Они не подключаются к PostgreSQL: для тестирования API используется `Fastify app.inject()`, а Prisma подменяется mock-объектом.
+
+Основные файлы:
+- [date.test.ts](backend/tests/unit/date.test.ts) - 9 проверок логики пересечения временных интервалов `[startAt, endAt)`, включая допустимость соседних бронирований.
+- [api.test.ts](backend/tests/unit/api.test.ts) - 5 проверок health check, валидации запросов, авторизации и обработки неизвестного маршрута.
+
+Из каталога `backend`:
+```powershell
+npm.cmd run test:unit
+npm.cmd run test:unit:coverage
+```
+
+### Unit-тесты frontend
+
+Frontend unit-тесты написаны с помощью Vitest и React Testing Library. В них проверяются преобразование локального времени в UTC и поведение формы создания бронирования. Ответы API подменяются с помощью MSW.
+
+Основные файлы:
+- [date.test.ts](frontend/src/utils/date.test.ts) - 2 проверки преобразования даты и времени.
+- [BookingDialog.test.tsx](frontend/src/components/BookingDialog/BookingDialog.test.tsx) - 2 проверки создания бронирования и отображения конфликта доступности.
+
+Из каталога `frontend`:
+```powershell
+npm.cmd test
+npm.cmd run test:coverage
+```
+
 ### Интеграционные тесты backend
 
 Интеграционные тесты расположены в каталоге [backend/tests](backend/tests).
@@ -1145,6 +1172,28 @@ todo        0
 
 Development и production проверяются независимо.
 
+### Playwright UI-тесты
+
+В [room-booking.spec.ts](frontend/e2e/ui/room-booking.spec.ts) находятся три браузерных теста. Playwright открывает настоящее собранное приложение в Chromium, а запросы к API подменяет через page.route().
+
+Проверяются:
+- отображение ошибки при отклонённом входе;
+- создание бронирования и отправка времени в UTC;
+- отображение конфликта и блокировка повторной отправки.
+
+Для локального запуска из каталога frontend сначала собери приложение с base path GitHub Pages, затем запусти Playwright:
+
+```powershell
+npm.cmd run build -- --base=/room-assets/
+npm.cmd run test:e2e:ui
+```
+
+### Stack E2E-тест
+
+В [booking-stack.spec.ts](frontend/e2e/stack/booking-stack.spec.ts) находится сквозной тест полного пользовательского сценария. В отличие от UI-тестов с page.route(), здесь используются настоящий backend API и одноразовая PostgreSQL, запущенная в изолированном окружении.
+
+Тест входит в приложение, создаёт бронирование через интерфейс, находит его с помощью поиска, а затем проверяет, что попытка создать бронь на пересекающийся интервал определяется как конфликт. Окружение запускается и очищается workflow Playwright stack E2E; логи и отчёты сохраняются для диагностики.
+
 ### Ручное приёмочное тестирование
 
 В опубликованном приложении дополнительно проверены:
@@ -1162,14 +1211,15 @@ Development и production проверяются независимо.
 
 ## CI/CD
 
-В проекте настроены четыре workflow GitHub Actions.
+В проекте настроено пять workflow GitHub Actions.
 
 | Workflow | Назначение |
 |---|---|
-| [Frontend CI and GitHub Pages](.github/workflows/frontend.yml) | Проверка, сборка и публикация frontend |
-| [Backend CI](.github/workflows/backend-ci.yml) | Проверка backend, Prisma, тестов и Docker-образа |
-| [Infrastructure CI](.github/workflows/infrastructure-ci.yml) | Проверка конфигурации инфраструктуры |
-| [Docker Runtime Tests](.github/workflows/docker-runtime.yml) | Полный запуск development и production Compose |
+| [Frontend CI and GitHub Pages](.github/workflows/frontend.yml) | Проверка frontend, Playwright UI-тесты и публикация GitHub Pages |
+| [Backend CI](.github/workflows/backend-ci.yml) | Проверка backend, Prisma, unit- и integration-тесты, production Docker-образ |
+| [Infrastructure CI](.github/workflows/infrastructure-ci.yml) | Проверка конфигураций инфраструктуры |
+| [Docker Runtime Tests](.github/workflows/docker-runtime.yml) | Запуск development- и production-вариантов Docker Compose |
+| [Playwright stack E2E](.github/workflows/playwright-stack-e2e.yml) | Сквозной сценарий в настоящем браузере с backend API и одноразовой PostgreSQL |
 
 Workflow используют фильтры изменённых путей, поэтому изменение документации не требует повторной сборки всех компонентов.
 
@@ -1184,8 +1234,9 @@ Workflow используют фильтры изменённых путей, п
 5. Проверка производственного адреса API перед публикацией.
 6. Проверка TypeScript и сборка Vite.
 7. Проверка результатов сборки.
-8. Формирование GitHub Pages artifact.
-9. Публикация на GitHub Pages.
+8. Выполняются frontend unit-тесты с coverage и Playwright UI-тесты в Chromium.
+9. Формирование GitHub Pages artifact.
+10. Публикация на GitHub Pages.
 
 Для pull request выполняются проверки и сборка без публикации.
 
@@ -1202,9 +1253,10 @@ Workflow используют фильтры изменённых путей, п
 3. Проверка Prisma-схемы.
 4. Статический анализ.
 5. Компиляция TypeScript.
-6. Интеграционные тесты.
-7. Сборка production Docker-образа.
-8. Проверка наличия необходимых runtime-файлов и нативного компонента Prisma.
+6. Запуск backend unit-тестов с coverage
+7. Интеграционные тесты.
+8. Сборка production Docker-образа.
+9. Проверка наличия необходимых runtime-файлов и нативного компонента Prisma.
 
 Backend CI не подключается к рабочей облачной базе данных.
 
@@ -1230,6 +1282,11 @@ prod
 
 Проверка включает реальный запуск контейнеров и HTTP-запросы к работающим сервисам.
 
+### Playwright stack E2E
+Отдельный workflow запускает сквозной Playwright-тест в Linux-окружении GitHub Actions. Для него поднимаются backend и отдельная временная PostgreSQL, проверяется готовность API, собирается frontend для тестового API и запускается Chromium.
+
+Тест проверяет вход пользователя, создание и отображение бронирования, а также конфликт при попытке забронировать пересекающийся интервал. После завершения workflow тестовый stack и его данные удаляются. При ошибке сохраняются отчёты Playwright и логи контейнеров.
+
 ### Общая схема
 
 ```mermaid
@@ -1239,6 +1296,7 @@ flowchart TD
     B["Backend CI"]
     I["Infrastructure CI"]
     T["Docker Runtime Tests"]
+    E["Playwright stack E2E"]
     P["GitHub Pages"]
     R["Render Web Service"]
     D[("Render PostgreSQL")]
@@ -1247,6 +1305,7 @@ flowchart TD
     G -->|"Backend"| B
     G -->|"Infrastructure"| I
     G -->|"Runtime-related changes"| T
+    G -->|"Изменения для stack E2E"| E
     F -->|"Успешная сборка main"| P
     G -->|"Интеграция Render с GitHub"| R
     R --> D
