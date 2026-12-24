@@ -30,7 +30,7 @@ jobs:
   build:
     name: Check and build frontend
 
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     timeout-minutes: 15
 
@@ -146,7 +146,7 @@ jobs:
 
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
 
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     timeout-minutes: 10
 

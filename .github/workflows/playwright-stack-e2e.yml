@@ -25,7 +25,7 @@ permissions:
 jobs:
   stack-e2e:
     name: Real browser, API and disposable PostgreSQL
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
       E2E_COMPOSE_PROJECT: room-booking-e2e-${{ github.run_id }}-${{ github.run_attempt }}
