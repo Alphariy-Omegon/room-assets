@@ -222,7 +222,7 @@ test('real stack: signs in, creates a booking and rejects an overlap', async ({
   const selectedRoomLabel = await selectRoom(page, dialog)
 
   await dialog
-    .getByLabel('Название мероприятия', { exact: true })
+    .getByLabel(/Название мероприятия/)
     .fill(title)
 
   const availableCheck =
@@ -281,7 +281,7 @@ test('real stack: signs in, creates a booking and rejects an overlap', async ({
   expect(conflictRoomLabel).toBe(selectedRoomLabel)
 
   await conflictDialog
-    .getByLabel('Название мероприятия', { exact: true })
+    .getByLabel(/Название мероприятия/)
     .fill(`Conflicting ${title}`)
 
   const conflictCheck =
