@@ -1,0 +1,56 @@
+name: room-booking-e2e
+
+services:
+  e2e-db:
+    image: postgres:17-alpine
+    restart: "no"
+    environment:
+      POSTGRES_DB: room_booking_e2e
+      POSTGRES_USER: room_e2e
+      POSTGRES_PASSWORD: "${E2E_DB_PASSWORD:?E2E_DB_PASSWORD is required}"
+      TZ: UTC
+      PGTZ: UTC
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  e2e-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: prod
+    restart: "no"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      TZ: UTC
+      DATABASE_URL: "postgresql://room_e2e:${E2E_DB_PASSWORD:?E2E_DB_PASSWORD is required}@e2e-db:5432/room_booking_e2e?schema=public"
+      JWT_SECRET: "${E2E_JWT_SECRET:?E2E_JWT_SECRET is required}"
+      CORS_ORIGIN: "http://127.0.0.1:4173"
+      DEMO_ADMIN_PASSWORD: "${E2E_ADMIN_PASSWORD:?E2E_ADMIN_PASSWORD is required}"
+      DEMO_USER_PASSWORD: "${E2E_USER_PASSWORD:?E2E_USER_PASSWORD is required}"
+      DEMO_SEED: "true"
+    depends_on:
+      e2e-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:3000/api/health')
+          .then((response) => process.exit(response.ok ? 0 : 1))
+          .catch(() => process.exit(1))
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 45s

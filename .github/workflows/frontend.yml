@@ -55,6 +55,10 @@ jobs:
 
       - name: Run frontend lint
         run: npm run lint
+      - name: Run frontend typecheck
+        run: npm run typecheck
+      - name: Run frontend unit tests with coverage
+        run: npm run test:coverage
 
       - name: Check production API configuration
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -105,6 +109,28 @@ jobs:
           test -d dist/assets
           echo "Frontend build output is ready."
 
+      - name: Install Chromium for Playwright UI tests
+        run: npx playwright install --with-deps chromium
+      - name: Run Playwright UI tests
+        run: npm run test:e2e:ui
+      - name: Upload frontend coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage-${{ github.run_id }}
+          path: frontend/coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload Playwright UI report and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-ui-${{ github.run_id }}
+          path: |
+            frontend/node_modules/.cache/room-booking-playwright/report/
+            frontend/node_modules/.cache/room-booking-playwright/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
 

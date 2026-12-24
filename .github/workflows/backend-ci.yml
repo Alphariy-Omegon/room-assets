@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   check:
-    name: Lint, build and integration tests
+    name: Lint, build, unit and integration tests
 
     runs-on: ubuntu-latest
 
@@ -82,6 +82,16 @@ jobs:
 
       - name: Validate Prisma schema
         run: npm run db:validate
+      - name: Run backend unit tests with coverage
+        run: npm run test:unit:coverage
+      - name: Upload backend coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage-${{ github.run_id }}
+          path: backend/coverage/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Run backend lint
         run: npm run lint

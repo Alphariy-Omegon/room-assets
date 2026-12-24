@@ -1,0 +1,135 @@
+name: Playwright stack E2E
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "compose.e2e.yaml"
+      - ".github/workflows/playwright-stack-e2e.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "compose.e2e.yaml"
+      - ".github/workflows/playwright-stack-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stack-e2e:
+    name: Real browser, API and disposable PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      E2E_COMPOSE_PROJECT: room-booking-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Generate temporary E2E credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            printf 'E2E_DB_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+            printf 'E2E_JWT_SECRET=%s\n' "$(openssl rand -hex 32)"
+            printf 'E2E_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+            printf 'E2E_USER_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+          } >> "$GITHUB_ENV"
+
+      - name: Start isolated backend and PostgreSQL
+        run: |
+          docker compose \
+            --project-name "$E2E_COMPOSE_PROJECT" \
+            --file compose.e2e.yaml \
+            up --build --detach
+
+      - name: Wait for the API health endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --output /dev/null \
+              http://127.0.0.1:3000/api/health; then
+              echo "The isolated API health endpoint is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "The isolated API did not become healthy."
+          docker compose \
+            --project-name "$E2E_COMPOSE_PROJECT" \
+            --file compose.e2e.yaml \
+            logs --no-color --timestamps e2e-backend e2e-db
+          exit 1
+
+      - name: Install Playwright Chromium and Linux dependencies
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Build the real frontend against the isolated E2E API
+        working-directory: frontend
+        env:
+          VITE_API_URL: http://127.0.0.1:3000/api
+          VITE_APP_TITLE: Room Booking
+          VITE_USE_MOCKS: "false"
+        run: npm run build -- --base=/room-assets/
+
+      - name: Run real-stack Playwright scenario
+        working-directory: frontend
+        run: npm run test:e2e:stack
+
+      - name: Collect Compose logs on failure
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          docker compose \
+            --project-name "$E2E_COMPOSE_PROJECT" \
+            --file compose.e2e.yaml \
+            logs --no-color --timestamps e2e-backend e2e-db \
+            > artifacts/stack-e2e-docker.log 2>&1 || true
+
+      - name: Upload Playwright report and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-stack-e2e-${{ github.run_id }}
+          path: |
+            frontend/node_modules/.cache/room-booking-playwright/stack-report/
+            frontend/node_modules/.cache/room-booking-playwright/stack-test-results/
+            artifacts/stack-e2e-docker.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Remove the isolated stack and its test data
+        if: always()
+        shell: bash
+        run: |
+          if [[ -n "${E2E_DB_PASSWORD:-}" ]]; then
+            docker compose \
+              --project-name "$E2E_COMPOSE_PROJECT" \
+              --file compose.e2e.yaml \
+              down --volumes --remove-orphans --timeout 15
+          else
+            echo "No E2E database was started; nothing to clean up."
+          fi
